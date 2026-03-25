@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Codexium Print Bridge</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --purple: #6c47ff; --purple-dark: #5538e8; --purple-light: #ede9ff;
+    --green: #16a34a; --green-light: #f0fdf4; --green-border: #bbf7d0;
+    --red: #dc2626; --red-light: #fef2f2; --red-border: #fecaca;
+    --yellow-light: #fffbeb; --yellow-border: #fde68a;
+    --gray-100: #f3f4f6; --gray-200: #e5e7eb; --gray-400: #9ca3af;
+    --gray-500: #6b7280; --gray-600: #4b5563; --gray-700: #374151; --gray-900: #111827;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13px; color: var(--gray-900); background: #fff;
+    height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+    -webkit-app-region: no-drag; user-select: none;
+  }
+  .titlebar {
+    height: 36px; background: #fafafa; border-bottom: 1px solid var(--gray-200);
+    display: flex; align-items: center; padding: 0 16px;
+    -webkit-app-region: drag; flex-shrink: 0;
+  }
+  .titlebar-title { font-size: 13px; font-weight: 500; color: var(--gray-600); margin: 0 auto; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; }
+  .header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  .logo {
+    width: 40px; height: 40px; background: var(--purple);
+    border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .logo svg { width: 22px; height: 22px; fill: #fff; }
+  .header-text h1 { font-size: 16px; font-weight: 600; }
+  .header-text p  { font-size: 12px; color: var(--gray-500); margin-top: 1px; }
+  .status-badge {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+    border-radius: 10px; font-size: 12px; font-weight: 500;
+    margin-bottom: 18px; border: 1px solid transparent; transition: all 0.3s;
+  }
+  .status-badge.connected    { background: var(--green-light);  border-color: var(--green-border);  color: var(--green); }
+  .status-badge.connecting   { background: var(--yellow-light); border-color: var(--yellow-border); color: #92400e; }
+  .status-badge.disconnected { background: var(--red-light);    border-color: var(--red-border);    color: var(--red); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; transition: background 0.3s; }
+  .connected .status-dot    { background: var(--green); }
+  .connecting .status-dot   { background: #f59e0b; animation: pulse 1s infinite; }
+  .disconnected .status-dot { background: var(--red); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .tabs {
+    display: flex; gap: 2px; background: var(--gray-100);
+    border-radius: 7px; padding: 3px; margin-bottom: 18px;
+  }
+  .tab {
+    flex: 1; padding: 6px 12px; border: none; background: none;
+    cursor: pointer; font-size: 12px; font-weight: 500;
+    color: var(--gray-500); border-radius: 5px; transition: all 0.15s;
+  }
+  .tab.active { background: #fff; color: var(--purple); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  label { display: block; font-size: 12px; font-weight: 500; color: var(--gray-700); margin-bottom: 4px; margin-top: 14px; }
+  label:first-child { margin-top: 0; }
+  input[type=text], input[type=password], input[type=url], select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--gray-200);
+    border-radius: 7px; font-size: 13px; color: var(--gray-900); background: #fff;
+    outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+    -webkit-app-region: no-drag;
+  }
+  input:focus, select:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgba(108,71,255,.12); }
+  .hint { font-size: 11px; color: var(--gray-400); margin-top: 3px; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .toggle-label { font-size: 12px; font-weight: 500; color: var(--gray-700); }
+  .toggle-wrap { position: relative; width: 36px; height: 20px; }
+  .toggle-wrap input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .toggle-track {
+    position: absolute; inset: 0; background: var(--gray-200);
+    border-radius: 10px; cursor: pointer; transition: background .2s;
+  }
+  .toggle-wrap input:checked + .toggle-track { background: var(--purple); }
+  .toggle-knob {
+    position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    background: #fff; border-radius: 50%; transition: transform .2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,.2); pointer-events: none;
+  }
+  .toggle-wrap input:checked ~ .toggle-knob { transform: translateX(16px); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 16px; border-radius: 7px; font-size: 13px; font-weight: 500;
+    cursor: pointer; border: 1px solid transparent; transition: all .15s;
+    -webkit-app-region: no-drag;
+  }
+  .btn-primary { background: var(--purple); color: #fff; border-color: var(--purple); }
+  .btn-primary:hover { background: var(--purple-dark); }
+  .btn-secondary { background: var(--gray-100); color: var(--gray-700); border-color: var(--gray-200); }
+  .btn-secondary:hover { background: var(--gray-200); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-row { display: flex; gap: 8px; margin-top: 18px; }
+  .printer-row { display: flex; gap: 6px; align-items: flex-end; }
+  .printer-row select { flex: 1; }
+  .paper-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .paper-pill {
+    padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 500;
+    border: 1px solid var(--gray-200); cursor: pointer; background: #fff;
+    color: var(--gray-600); transition: all .15s; -webkit-app-region: no-drag;
+  }
+  .paper-pill.active { background: var(--purple-light); border-color: var(--purple); color: var(--purple); }
+  .log-box {
+    background: #0f0f1a; color: #7ee787; font-family: 'SF Mono', Consolas, monospace;
+    font-size: 11px; border-radius: 7px; padding: 12px; height: 300px;
+    overflow-y: auto; white-space: pre-wrap; word-break: break-all; line-height: 1.6;
+  }
+  .log-controls { display: flex; gap: 6px; margin-bottom: 8px; }
+  #toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(60px);
+    background: var(--gray-900); color: #fff; padding: 8px 18px; border-radius: 20px;
+    font-size: 12px; font-weight: 500; transition: transform .25s; pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  .version-footer { text-align: center; font-size: 11px; color: var(--gray-400); margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="titlebar">
+  <span class="titlebar-title">Codexium Print Bridge</span>
+</div>
+<div class="body">
+  <div class="header">
+    <div class="logo">
+      <svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
+    </div>
+    <div class="header-text">
+      <h1>Codexium Print Bridge</h1>
+      <p id="version-sub">Loading...</p>
+    </div>
+  </div>
+
+  <div class="status-badge disconnected" id="status-badge">
+    <div class="status-dot"></div>
+    <span id="status-text">Disconnected</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('settings')">Settings</button>
+    <button class="tab"        onclick="switchTab('log')">Log</button>
+  </div>
+
+  <div class="panel active" id="panel-settings">
+    <label>POS Server URL</label>
+    <input type="url" id="serverUrl" placeholder="wss://demo.codexiumpos.store/api/print-bridge" />
+    <div class="hint">Use wss:// for HTTPS servers, ws:// for HTTP</div>
+
+    <div class="row">
+      <div>
+        <label>Shop ID</label>
+        <input type="text" id="shopId" placeholder="demo-shop" />
+      </div>
+      <div>
+        <label>API Key</label>
+        <input type="password" id="apiKey" placeholder="Optional" />
+      </div>
+    </div>
+
+    <label>Printer</label>
+    <div class="printer-row">
+      <select id="printerName">
+        <option value="">— Use system default —</option>
+      </select>
+      <button class="btn btn-secondary btn-sm" onclick="refreshPrinters()">↻</button>
+    </div>
+
+    <label>Paper width</label>
+    <div class="paper-pills" id="paper-pills">
+      <button class="paper-pill"        data-mm="58"  onclick="setPaper(58)">58mm</button>
+      <button class="paper-pill active" data-mm="80"  onclick="setPaper(80)">80mm</button>
+      <button class="paper-pill"        data-mm="76"  onclick="setPaper(76)">76mm</button>
+      <button class="paper-pill"        data-mm="210" onclick="setPaper(210)">A4</button>
+    </div>
+    <input type="hidden" id="paperWidthMm" value="80" />
+
+    <div class="toggle-row">
+      <span class="toggle-label">Launch at login</span>
+      <label class="toggle-wrap">
+        <input type="checkbox" id="launchAtLogin" checked>
+        <span class="toggle-track"></span>
+        <span class="toggle-knob"></span>
+      </label>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" id="save-btn" onclick="saveConfig()" style="flex:1">Save & Connect</button>
+      <button class="btn btn-secondary" onclick="reconnect()">Reconnect</button>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-log">
+    <div class="log-controls">
+      <button class="btn btn-secondary btn-sm" onclick="refreshLog()">↻ Refresh</button>
+      <button class="btn btn-secondary btn-sm" onclick="window.bridge.openLogFile()">Open file</button>
+    </div>
+    <div class="log-box" id="log-box">Loading...</div>
+  </div>
+
+  <div class="version-footer" id="ver-footer">Codexium PVT LTD</div>
+</div>
+<div id="toast"></div>
+
+<script>
+let currentPaper = 80
+
+async function init() {
+  const [cfg, status] = await Promise.all([
+    window.bridge.getConfig(),
+    window.bridge.getStatus()
+  ])
+  document.getElementById('serverUrl').value       = cfg.serverUrl    || ''
+  document.getElementById('shopId').value          = cfg.shopId       || ''
+  document.getElementById('apiKey').value          = cfg.apiKey       || ''
+  document.getElementById('launchAtLogin').checked = cfg.launchAtLogin !== false
+  setPaper(cfg.paperWidthMm || 80)
+  document.getElementById('version-sub').textContent =
+    `v${status.version} · ${status.platform === 'darwin' ? 'macOS' : 'Windows'} · ${status.hostname}`
+  document.getElementById('ver-footer').textContent =
+    `Codexium PVT LTD · v${status.version}`
+  await refreshPrinters(cfg.printerName)
+  updateStatus({ status: status.status || 'disconnected' })
+  window.bridge.onStatusChange((data) => updateStatus(data))
+}
+
+function updateStatus({ status, detail }) {
+  const badge = document.getElementById('status-badge')
+  const text  = document.getElementById('status-text')
+  badge.className = `status-badge ${status}`
+  text.textContent = status === 'connected'  ? 'Connected' :
+                     status === 'connecting' ? 'Connecting...' :
+                     detail ? `Disconnected — ${detail}` : 'Disconnected'
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    t.classList.toggle('active', ['settings','log'][i] === tab)
+  })
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'))
+  document.getElementById(`panel-${tab}`).classList.add('active')
+  if (tab === 'log') refreshLog()
+}
+
+function setPaper(mm) {
+  currentPaper = mm
+  document.getElementById('paperWidthMm').value = mm
+  document.querySelectorAll('.paper-pill').forEach(p => {
+    p.classList.toggle('active', Number(p.dataset.mm) === mm)
+  })
+}
+
+async function refreshPrinters(selected) {
+  const sel = document.getElementById('printerName')
+  const cur = selected !== undefined ? selected : sel.value
+  sel.innerHTML = '<option value="">— Use system default —</option>'
+  try {
+    const list = await window.bridge.getPrinters()
+    list.forEach(p => {
+      const o = document.createElement('option')
+      o.value = p; o.textContent = p
+      if (p === cur) o.selected = true
+      sel.appendChild(o)
+    })
+  } catch (_) {}
+}
+
+async function saveConfig() {
+  const btn = document.getElementById('save-btn')
+  btn.disabled = true; btn.textContent = 'Saving...'
+  await window.bridge.saveConfig({
+    serverUrl:    document.getElementById('serverUrl').value.trim(),
+    shopId:       document.getElementById('shopId').value.trim(),
+    apiKey:       document.getElementById('apiKey').value.trim(),
+    printerName:  document.getElementById('printerName').value,
+    paperWidthMm: currentPaper,
+    launchAtLogin: document.getElementById('launchAtLogin').checked,
+    autoReconnect: true,
+    reconnectIntervalMs: 5000
+  })
+  btn.disabled = false; btn.textContent = 'Save & Connect'
+  showToast('✓ Settings saved — reconnecting')
+}
+
+async function reconnect() {
+  await window.bridge.reconnect()
+  showToast('Reconnecting...')
+}
+
+async function refreshLog() {
+  const box = document.getElementById('log-box')
+  const log = await window.bridge.getLog()
+  box.textContent = log
+  box.scrollTop = box.scrollHeight
+}
+
+let toastTimer
+function showToast(msg) {
+  const t = document.getElementById('toast')
+  t.textContent = msg; t.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2500)
+}
+
+init()
+</script>
+</body>
+</html>
